@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UK XC League – best score per year</title>
+<style>
+:root{
+  color-scheme:light;
+  --surface:#fcfcfb;--panel:#f3f2ef;--text:#0b0b0b;--text2:#52514e;--muted:#8a8984;
+  --grid:#e8e7e3;--axis:#c9c8c3;--accent:#2a78d6;--err-bg:#fde8e8;--err-text:#7a1d1d;
+}
+@media (prefers-color-scheme:dark){:root{
+  color-scheme:dark;
+  --surface:#1a1a19;--panel:#242423;--text:#f0efec;--text2:#c3c2b7;--muted:#8e8d86;
+  --grid:#2c2c2a;--axis:#4a4a47;--accent:#3987e5;--err-bg:#3a1a1a;--err-text:#f3b4b4;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1400px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:20px;margin:0 0 2px;font-weight:650}
+.sub{color:var(--text2);margin:0 0 14px}
+.sub a{color:var(--accent)}
+.err{background:var(--err-bg);color:var(--err-text);padding:8px 12px;border-radius:8px;margin-bottom:14px}
+.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:flex-end;background:var(--panel);padding:12px 14px;border-radius:10px;margin-bottom:12px}
+.ctl{display:flex;flex-direction:column;gap:4px;min-width:0}
+.lbl{font-size:12px;color:var(--text2)}
+.seg{display:inline-flex;border:1px solid var(--axis);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:transparent;color:var(--text);padding:6px 11px;font:inherit;cursor:pointer}
+.seg button+button{border-left:1px solid var(--axis)}
+.seg button[aria-pressed=true]{background:var(--text);color:var(--surface)}
+input,select,.btn{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--axis);border-radius:7px;padding:5px 8px}
+.btn{cursor:pointer}
+.years{display:flex;flex-wrap:wrap;gap:4px}
+.years button{font:inherit;font-size:13px;border:1px solid var(--axis);background:var(--surface);color:var(--text);border-radius:999px;padding:2px 9px;cursor:pointer}
+.years button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.status{color:var(--text2);font-size:13px;margin:0 0 8px}
+.wrap{overflow:auto;max-height:calc(100vh - 230px);border:1px solid var(--grid);border-radius:10px}
+table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:4px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
+thead th{position:sticky;top:0;background:var(--panel);font-weight:600;font-size:13px;cursor:pointer;user-select:none;z-index:2}
+thead th.num{text-align:right}
+thead th[aria-sort]::after{content:" ▾";color:var(--muted)}
+thead th[aria-sort=ascending]::after{content:" ▴"}
+td.num{text-align:right}
+td.rk{color:var(--muted);text-align:right}
+th.sticky,td.sticky{position:sticky;left:0;background:var(--surface);z-index:1}
+thead th.sticky{z-index:3;background:var(--panel)}
+td.club{color:var(--text2)}
+td.cell{position:relative}
+td.cell a,td.cell span{position:relative;color:inherit;text-decoration:none}
+td.cell a:hover{text-decoration:underline}
+td.cell .bg{position:absolute;inset:2px 2px;border-radius:4px;background:var(--accent);pointer-events:none}
+td.best{font-weight:700}
+td.best .bg{outline:2px solid var(--accent);outline-offset:-1px}
+td.empty{color:var(--muted)}
+td.tot{font-weight:650;border-left:1px solid var(--axis)}
+tbody tr:hover td{background:var(--panel)}
+tbody tr:hover td.sticky{background:var(--panel)}
+</style>
+</head>
+<body>
+<main>
+<h1>UK XC League – best score per year</h1>
+<p class="sub">Each pilot's best score in each selected season (1 Nov – 31 Oct). Data from the <a href="https://xcleague.com/">UK XC League</a>. <a href="index.html">Back to standings</a></p>
+<div id="err" class="err" hidden></div>
+
+<div class="controls">
+  <div class="ctl">
+    <span class="lbl">Seasons</span>
+    <div class="years" id="years"></div>
+    <div class="row" style="margin-top:4px">
+      <button class="btn" data-pick="all" title="Select every season">All</button>
+      <button class="btn" data-pick="none" title="Clear the selection">None</button>
+      <button class="btn" data-pick="5" title="Select the five most recent seasons">Last 5</button>
+      <button class="btn" data-pick="10" title="Select the ten most recent seasons">Last 10</button>
+    </div>
+  </div>
+  <div class="ctl">
+    <span class="lbl">Score</span>
+    <div class="seg" id="measure">
+      <button data-m="flight" aria-pressed="true" title="The pilot's highest-scoring single flight in the season">Best flight</button>
+      <button data-m="league" aria-pressed="false" title="The pilot's league score at the end of the season: the sum of their best 6 flights">League total</button>
+    </div>
+  </div>
+  <div class="ctl">
+    <span class="lbl">Scale</span>
+    <div class="seg" id="scale">
+      <button data-n="0" aria-pressed="true" title="Show XC League points as scored">Points</button>
+      <button data-n="1" aria-pressed="false" title="Normalise each season: that season's winner gets 1,000 and everyone else gets their score as a share of the winner's, times 1,000. The order of pilots stays as in Points">Normalised (1,000)</button>
+    </div>
+  </div>
+  <div class="ctl">
+    <span class="lbl">Summary column</span>
+    <select id="summary" title="What the last column shows across the selected seasons">
+      <option value="max">Best of the seasons</option>
+      <option value="avg">Average of seasons flown</option>
+      <option value="sum">Sum of seasons</option>
+    </select>
+  </div>
+  <div class="ctl">
+    <span class="lbl">Pilot or club</span>
+    <input id="q" type="search" placeholder="Filter…" title="Show only pilots whose name or club contains this text">
+  </div>
+  <div class="ctl">
+    <span class="lbl">Min. seasons flown</span>
+    <input id="minYears" type="number" min="1" value="1" style="width:70px" title="Hide pilots who flew in fewer of the selected seasons than this">
+  </div>
+  <div class="ctl">
+    <button class="btn" id="csv" title="Download the table as shown, as a CSV file">Download CSV</button>
+  </div>
+</div>
+
+<p class="status" id="status">Loading…</p>
+<div class="wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+</main>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmt = v => v == null ? "" : v.toFixed(state.norm ? 0 : 1);
+const fmtD = s => new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
+
+const state = {years: new Set(), measure: "flight", norm: false, summary: "max", q: "", minYears: 1, sort: {key: "sum", dir: -1}};
+let allYears = [];
+const seasons = new Map();   // year -> {flightUrl, types, sites, best: Map(id -> {s, f, d, t, x}), league: Map(id -> total)}
+const pilots = new Map();    // id -> {id, name, first, last, club, year}  (details from the latest season they flew)
+
+async function loadYear(y){
+  const r = await fetch(`data/league-${y}.json`);
+  if (!r.ok) throw new Error(`data/league-${y}.json: HTTP ${r.status}`);
+  const d = await r.json(), bestN = d.bestN || 6;
+  const byP = new Map();
+  for (const f of d.flights){ const s = +f.s; if (!byP.has(f.p)) byP.set(f.p, []); byP.get(f.p).push({...f, s}); }
+  const best = new Map(), league = new Map();
+  for (const [id, fl] of byP){
+    fl.sort((a, b) => b.s - a.s || a.d.localeCompare(b.d));
+    best.set(id, fl[0]);
+    league.set(id, Math.round(fl.slice(0, bestN).reduce((a, f) => a + f.s, 0) * 10) / 10);
+  }
+  for (const p of d.pilots){
+    if (!byP.has(p.id)) continue;
+    const cur = pilots.get(p.id);
+    if (!cur || cur.year < +y) pilots.set(p.id, {id: p.id, name: p.name.replace(/ \(.+\)$/, ""), first: p.first, last: p.last, club: p.club, year: +y});
+  }
+  const top = {flight: Math.max(0, ...[...best.values()].map(f => f.s)), league: Math.max(0, ...league.values())};
+  seasons.set(y, {flightUrl: d.flightUrl || "", types: d.types || [], sites: d.sites || [], best, league, top});
+}
+
+function labelPilots(){
+  // "Surname, First name"; pilots who share a name get their club added
+  const count = new Map();
+  for (const p of pilots.values()) count.set(p.name, (count.get(p.name) || 0) + 1);
+  for (const p of pilots.values()){
+    p.label = p.last ? `${p.last}, ${p.first}` : p.name;
+    if (count.get(p.name) > 1) p.label += ` (${p.club})`;
+  }
+}
+
+function rows(){
+  const ys = allYears.filter(y => state.years.has(y));
+  const q = state.q.trim().toLowerCase();
+  const out = [];
+  for (const p of pilots.values()){
+    if (q && !p.label.toLowerCase().includes(q) && !(p.club || "").toLowerCase().includes(q)) continue;
+    // vals: shown (points or normalised); raw: points, used for sorting so the order doesn't change when normalising
+    const vals = {}, raw = {}; let n = 0, max = null, maxY = null, sum = 0, rmax = null, rsum = 0;
+    for (const y of ys){
+      const S = seasons.get(y);
+      let v = state.measure === "flight" ? S.best.get(p.id)?.s : S.league.get(p.id);
+      if (v == null) continue;
+      raw[y] = v; rsum += v; if (rmax == null || v > rmax) rmax = v;
+      if (state.norm) v = S.top[state.measure] ? v * 1000 / S.top[state.measure] : 0;
+      vals[y] = v; n++; sum += v;
+      if (max == null || v > max){ max = v; maxY = y; }
+    }
+    if (!n || n < state.minYears) continue;
+    const summ = state.summary === "max" ? max : state.summary === "avg" ? sum / n : sum;
+    const rsumm = state.summary === "max" ? rmax : state.summary === "avg" ? rsum / n : rsum;
+    out.push({p, vals, raw, n, sum: Math.round(summ * 10) / 10, rsum: Math.round(rsumm * 10) / 10, maxY});
+  }
+  const {key, dir} = state.sort;
+  const val = r => key === "name" ? r.p.label : key === "club" ? (r.p.club || "") : key === "n" ? r.n : key === "sum" ? r.rsum : (r.raw[key] ?? -Infinity);
+  out.sort((a, b) => {
+    const va = val(a), vb = val(b);
+    const c = typeof va === "string" ? va.localeCompare(vb, "en-GB") : va - vb;
+    return c * dir || b.rsum - a.rsum || a.p.label.localeCompare(b.p.label, "en-GB");
+  });
+  return {ys, out};
+}
+
+function render(){
+  const {ys, out} = rows();
+  const summName = {max: "Best", avg: "Average", sum: "Sum"}[state.summary];
+  const head = [["#", null, "num"], ["Pilot", "name", "sticky"], ["Club", "club", ""],
+    ...[...ys].reverse().map(y => [y, y, "num"]), ["Seasons", "n", "num"], [summName, "sum", "num"]];
+  $("#tbl thead").innerHTML = "<tr>" + head.map(([t, k, c]) =>
+    `<th class="${c}"${k ? ` data-k="${k}"` : ""}${state.sort.key === k ? ` aria-sort="${state.sort.dir < 0 ? "descending" : "ascending"}"` : ""}>${esc(t)}</th>`).join("") + "</tr>";
+
+  // shading scale: per column, relative to that column's max
+  const colMax = {};
+  for (const y of ys) colMax[y] = Math.max(0, ...out.map(r => r.vals[y] ?? 0));
+  const html = [];
+  let rank = 0, prev = null;
+  out.forEach((r, i) => {
+    const v = state.sort.key === "sum" ? r.rsum : null;
+    if (v == null || v !== prev) rank = i + 1; prev = v;
+    const cells = [...ys].reverse().map(y => {
+      const v = r.vals[y];
+      if (v == null) return `<td class="num empty">–</td>`;
+      const a = colMax[y] ? Math.round(8 + 32 * v / colMax[y]) : 0;
+      const isBest = ys.length > 1 && r.maxY === y;
+      const S = seasons.get(y);
+      const raw = state.measure === "flight" ? S.best.get(r.p.id).s : S.league.get(r.p.id);
+      let inner = `<span>${fmt(v)}</span>`, tip = `${y}: ${raw.toFixed(1)} points`;
+      if (state.norm) tip += ` · season winner ${S.top[state.measure].toFixed(1)}`;
+      if (state.measure === "flight"){
+        const f = S.best.get(r.p.id);
+        tip += ` · ${fmtD(f.d)} · ${S.types[f.t] || ""}${S.sites[f.x] ? " · " + S.sites[f.x] : ""}`;
+        if (f.f && S.flightUrl) inner = `<a href="${esc(S.flightUrl.replace("{f}", f.f))}" target="_blank" rel="noopener">${fmt(v)}</a>`;
+      }
+      return `<td class="num cell${isBest ? " best" : ""}" title="${esc(tip)}"><i class="bg" style="opacity:${a / 100}"></i>${inner}</td>`;
+    }).join("");
+    html.push(`<tr><td class="rk">${state.sort.key === "sum" ? rank : i + 1}</td><td class="sticky">${esc(r.p.label)}</td><td class="club">${esc(r.p.club || "")}</td>${cells}<td class="num">${r.n}</td><td class="num tot">${fmt(r.sum)}</td></tr>`);
+  });
+  $("#tbl tbody").innerHTML = html.join("");
+  $("#status").textContent = ys.length
+    ? `${out.length} pilots · ${ys.length} season${ys.length > 1 ? "s" : ""} · ${state.measure === "flight" ? "best single flight" : "league total (best 6 flights)"} per season${state.norm ? ", normalised so each season's winner = 1,000" : ""}${ys.length > 1 ? " · outlined cell = the pilot's best season" : ""}`
+    : "Select one or more seasons.";
+  render.last = {ys, out, summName};
+}
+
+function renderYears(){
+  $("#years").innerHTML = [...allYears].reverse().map(y =>
+    `<button data-y="${y}" aria-pressed="${state.years.has(y)}" title="Show or hide the ${+y - 1}–${String(y).slice(2)} season">${y}</button>`).join("");
+}
+
+function downloadCsv(){
+  const {ys, out, summName} = render.last;
+  const yrs = [...ys].reverse();
+  const q = s => /[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : s;
+  const lines = [["Pilot", "Club", ...yrs, "Seasons", summName].map(q).join(",")];
+  for (const r of out) lines.push([q(r.p.label), q(r.p.club || ""), ...yrs.map(y => fmt(r.vals[y])), r.n, fmt(r.sum)].join(","));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], {type: "text/csv"}));
+  a.download = `xc-league-${state.measure === "flight" ? "best-flight" : "league-total"}${state.norm ? "-normalised" : ""}-${yrs.at(-1)}-${yrs[0]}.csv`;
+  a.click(); URL.revokeObjectURL(a.href);
+}
+
+function setupUI(){
+  $("#years").addEventListener("click", e => {
+    const y = e.target.closest("button")?.dataset.y; if (!y) return;
+    state.years.has(y) ? state.years.delete(y) : state.years.add(y);
+    renderYears(); render();
+  });
+  document.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.pick;
+    state.years = new Set(k === "all" ? allYears : k === "none" ? [] : allYears.slice(-k));
+    renderYears(); render();
+  }));
+  $("#measure").addEventListener("click", e => {
+    const m = e.target.closest("button")?.dataset.m; if (!m) return;
+    state.measure = m;
+    $("#measure").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === m));
+    render();
+  });
+  $("#scale").addEventListener("click", e => {
+    const n = e.target.closest("button")?.dataset.n; if (n == null) return;
+    state.norm = n === "1";
+    $("#scale").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.n === n));
+    render();
+  });
+  $("#summary").addEventListener("change", e => { state.summary = e.target.value; render(); });
+  $("#q").addEventListener("input", e => { state.q = e.target.value; render(); });
+  $("#minYears").addEventListener("input", e => { state.minYears = Math.max(1, +e.target.value || 1); render(); });
+  $("#csv").addEventListener("click", downloadCsv);
+  $("#tbl thead").addEventListener("click", e => {
+    const k = e.target.closest("th")?.dataset.k; if (!k) return;
+    state.sort = state.sort.key === k ? {key: k, dir: -state.sort.dir} : {key: k, dir: (k === "name" || k === "club") ? 1 : -1};
+    render();
+  });
+}
+
+(async () => {
+  try {
+    const r = await fetch("data/seasons.json");
+    if (!r.ok) throw new Error(`data/seasons.json: HTTP ${r.status}`);
+    allYears = (await r.json()).seasons.map(s => String(s.season)).sort();
+    await Promise.all(allYears.map(loadYear));
+    labelPilots();
+    state.years = new Set(allYears.slice(-5));
+    setupUI(); renderYears(); render();
+  } catch (err){
+    $("#err").hidden = false;
+    $("#err").textContent = "Couldn't load the data (" + err.message + "). The page has to be served over HTTP, e.g. npx serve .";
+    $("#status").textContent = "";
+  }
+})();
+</script>
+</body>
+</html>
