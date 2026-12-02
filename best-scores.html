@@ -41,7 +41,8 @@ table{border-collapse:separate;border-spacing:0;width:100%;font-variant-numeric:
 th,td{padding:4px 8px;border-bottom:1px solid var(--grid);white-space:nowrap}
 thead th{position:sticky;top:0;background:var(--panel);font-weight:600;font-size:13px;cursor:pointer;user-select:none;z-index:2}
 thead th.num{text-align:right}
-thead th[aria-sort]::after{content:" ▾";color:var(--muted)}
+thead th[data-k]::after{content:" ⇅";color:var(--muted);opacity:.5}
+thead th[aria-sort]::after{content:" ▾";color:var(--text);opacity:1}
 thead th[aria-sort=ascending]::after{content:" ▴"}
 td.num{text-align:right}
 td.rk{color:var(--muted);text-align:right}
@@ -88,7 +89,7 @@ tbody tr:hover td.sticky{background:var(--panel)}
     <span class="lbl">Scale</span>
     <div class="seg" id="scale">
       <button data-n="0" aria-pressed="true" title="Show XC League points as scored">Points</button>
-      <button data-n="1" aria-pressed="false" title="Normalise each season: that season's winner gets 1,000 and everyone else gets their score as a share of the winner's, times 1,000. The order of pilots stays as in Points">Normalised (1,000)</button>
+      <button data-n="1" aria-pressed="false" title="Normalise each season: that season's winner gets 1,000 and everyone else gets their score as a share of the winner's, times 1,000. Switching keeps the current order; click a heading to sort by the numbers shown">Normalised (1,000)</button>
     </div>
   </div>
   <div class="ctl">
@@ -123,7 +124,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":
 const fmt = v => v == null ? "" : v.toFixed(state.norm ? 0 : 1);
 const fmtD = s => new Date(s + "T00:00:00Z").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"});
 
-const state = {years: new Set(), measure: "flight", norm: false, summary: "max", q: "", minYears: 1, sort: {key: "sum", dir: -1}};
+const state = {years: new Set(), measure: "flight", norm: false, summary: "max", q: "", minYears: 1, sort: {key: "sum", dir: -1, norm: false}};
 let allYears = [];
 const seasons = new Map();   // year -> {flightUrl, types, sites, best: Map(id -> {s, f, d, t, x}), league: Map(id -> total)}
 const pilots = new Map();    // id -> {id, name, first, last, club, year}  (details from the latest season they flew)
@@ -165,28 +166,28 @@ function rows(){
   const out = [];
   for (const p of pilots.values()){
     if (q && !p.label.toLowerCase().includes(q) && !(p.club || "").toLowerCase().includes(q)) continue;
-    // vals: shown (points or normalised); raw: points, used for sorting so the order doesn't change when normalising
-    const vals = {}, raw = {}; let n = 0, max = null, maxY = null, sum = 0, rmax = null, rsum = 0;
+    // Each value in points and normalised. Shown values follow the Scale; the sort uses the scale that was
+    // shown when a heading was last clicked, so switching Scale alone never reorders the pilots.
+    const sc = {pts: {}, nrm: {}}; let n = 0;
     for (const y of ys){
       const S = seasons.get(y);
-      let v = state.measure === "flight" ? S.best.get(p.id)?.s : S.league.get(p.id);
+      const v = state.measure === "flight" ? S.best.get(p.id)?.s : S.league.get(p.id);
       if (v == null) continue;
-      raw[y] = v; rsum += v; if (rmax == null || v > rmax) rmax = v;
-      if (state.norm) v = S.top[state.measure] ? v * 1000 / S.top[state.measure] : 0;
-      vals[y] = v; n++; sum += v;
-      if (max == null || v > max){ max = v; maxY = y; }
+      sc.pts[y] = v; sc.nrm[y] = S.top[state.measure] ? v * 1000 / S.top[state.measure] : 0; n++;
     }
     if (!n || n < state.minYears) continue;
-    const summ = state.summary === "max" ? max : state.summary === "avg" ? sum / n : sum;
-    const rsumm = state.summary === "max" ? rmax : state.summary === "avg" ? rsum / n : rsum;
-    out.push({p, vals, raw, n, sum: Math.round(summ * 10) / 10, rsum: Math.round(rsumm * 10) / 10, maxY});
+    const summ = o => { const v = Object.values(o), t = v.reduce((a, b) => a + b, 0);
+      return Math.round((state.summary === "max" ? Math.max(...v) : state.summary === "avg" ? t / n : t) * 10) / 10; };
+    const show = state.norm ? sc.nrm : sc.pts, by = state.sort.norm ? sc.nrm : sc.pts;
+    const maxY = Object.keys(show).reduce((a, y) => show[y] > show[a] ? y : a);
+    out.push({p, vals: show, by, n, sum: summ(show), bsum: summ(by), maxY});
   }
   const {key, dir} = state.sort;
-  const val = r => key === "name" ? r.p.label : key === "club" ? (r.p.club || "") : key === "n" ? r.n : key === "sum" ? r.rsum : (r.raw[key] ?? -Infinity);
+  const val = r => key === "name" ? r.p.label : key === "club" ? (r.p.club || "") : key === "n" ? r.n : key === "sum" ? r.bsum : (r.by[key] ?? -Infinity);
   out.sort((a, b) => {
     const va = val(a), vb = val(b);
     const c = typeof va === "string" ? va.localeCompare(vb, "en-GB") : va - vb;
-    return c * dir || b.rsum - a.rsum || a.p.label.localeCompare(b.p.label, "en-GB");
+    return c * dir || b.bsum - a.bsum || a.p.label.localeCompare(b.p.label, "en-GB");
   });
   return {ys, out};
 }
@@ -197,7 +198,7 @@ function render(){
   const head = [["#", null, "num"], ["Pilot", "name", "sticky"], ["Club", "club", ""],
     ...[...ys].reverse().map(y => [y, y, "num"]), ["Seasons", "n", "num"], [summName, "sum", "num"]];
   $("#tbl thead").innerHTML = "<tr>" + head.map(([t, k, c]) =>
-    `<th class="${c}"${k ? ` data-k="${k}"` : ""}${state.sort.key === k ? ` aria-sort="${state.sort.dir < 0 ? "descending" : "ascending"}"` : ""}>${esc(t)}</th>`).join("") + "</tr>";
+    `<th class="${c}"${k ? ` data-k="${k}" title="Click to sort; click again to reverse"` : ""}${state.sort.key === k ? ` aria-sort="${state.sort.dir < 0 ? "descending" : "ascending"}"` : ""}>${esc(t)}</th>`).join("") + "</tr>";
 
   // shading scale: per column, relative to that column's max
   const colMax = {};
@@ -205,7 +206,7 @@ function render(){
   const html = [];
   let rank = 0, prev = null;
   out.forEach((r, i) => {
-    const v = state.sort.key === "sum" ? r.rsum : null;
+    const v = state.sort.key === "sum" ? r.bsum : null;
     if (v == null || v !== prev) rank = i + 1; prev = v;
     const cells = [...ys].reverse().map(y => {
       const v = r.vals[y];
@@ -278,7 +279,8 @@ function setupUI(){
   $("#csv").addEventListener("click", downloadCsv);
   $("#tbl thead").addEventListener("click", e => {
     const k = e.target.closest("th")?.dataset.k; if (!k) return;
-    state.sort = state.sort.key === k ? {key: k, dir: -state.sort.dir} : {key: k, dir: (k === "name" || k === "club") ? 1 : -1};
+    const same = state.sort.key === k;  // same heading: reverse, unless the Scale changed since (then re-sort by what's shown)
+    state.sort = {key: k, dir: same && state.sort.norm === state.norm ? -state.sort.dir : same ? state.sort.dir : (k === "name" || k === "club") ? 1 : -1, norm: state.norm};
     render();
   });
 }
